@@ -1,34 +1,90 @@
-﻿using System;
+using Microsoft.Extensions.Configuration;
+using System;
 using System.Collections.Generic;
-using System.Configuration;
 
 namespace BobsBookstoreClassic.Data
 {
+    /// <summary>
+    /// Provides a static-access wrapper around IConfiguration for services that cannot
+    /// easily accept IConfiguration via dependency injection.
+    /// Call <see cref="Initialize"/> once during application startup.
+    /// </summary>
     public sealed class BookstoreConfiguration
     {
         private static readonly Lazy<BookstoreConfiguration> Lazy = new Lazy<BookstoreConfiguration>(() => new BookstoreConfiguration());
 
         private static BookstoreConfiguration Instance => Lazy.Value;
 
-        private readonly Dictionary<string, string> _appSettings = new Dictionary<string, string>();
-        private readonly Dictionary<string, string> _connectionStrings = new Dictionary<string, string>();
+        private readonly Dictionary<string, string> _appSettings = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, string> _connectionStrings = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
-        private BookstoreConfiguration()
+        private BookstoreConfiguration() { }
+
+        /// <summary>
+        /// Initializes the static configuration from the provided IConfiguration instance.
+        /// Must be called once at startup before any GetSetting / GetConnectionString calls.
+        /// </summary>
+        public static void Initialize(IConfiguration configuration)
         {
-            foreach (string key in ConfigurationManager.AppSettings)
+            // Load app settings (handles flat and section-based keys)
+            foreach (var kvp in configuration.AsEnumerable())
             {
-                _appSettings[key] = ConfigurationManager.AppSettings[key];
-
-                if (Environment.GetEnvironmentVariable(key) != null)
+                if (kvp.Value != null)
                 {
-                    _appSettings[key] = Environment.GetEnvironmentVariable(key);
+                    Instance._appSettings[kvp.Key] = kvp.Value;
                 }
             }
 
-            foreach (ConnectionStringSettings connectionStringSettings in ConfigurationManager.ConnectionStrings)
+            // Also load flattened "Services/X" style keys from the root
+            var servicesSection = configuration.GetSection("Services");
+            if (servicesSection.Exists())
             {
-                _connectionStrings[connectionStringSettings.Name] = connectionStringSettings.ConnectionString;
+                foreach (var child in servicesSection.GetChildren())
+                {
+                    Instance._appSettings[$"Services/{child.Key}"] = child.Value ?? string.Empty;
+                }
+            }
 
+            var authSection = configuration.GetSection("Authentication");
+            if (authSection.Exists())
+            {
+                foreach (var provider in authSection.GetChildren())
+                {
+                    foreach (var child in provider.GetChildren())
+                    {
+                        Instance._appSettings[$"Authentication/{provider.Key}/{child.Key}"] = child.Value ?? string.Empty;
+                    }
+                }
+            }
+
+            var filesSection = configuration.GetSection("Files");
+            if (filesSection.Exists())
+            {
+                foreach (var child in filesSection.GetChildren())
+                {
+                    Instance._appSettings[$"Files/{child.Key}"] = child.Value ?? string.Empty;
+                }
+            }
+
+            // Load connection strings
+            var connStrSection = configuration.GetSection("ConnectionStrings");
+            if (connStrSection.Exists())
+            {
+                foreach (var child in connStrSection.GetChildren())
+                {
+                    Instance._connectionStrings[child.Key] = child.Value ?? string.Empty;
+                }
+            }
+
+            // Override with environment variables (using the same key format with / replaced by __)
+            foreach (var key in new List<string>(Instance._appSettings.Keys))
+            {
+                var envKey = key.Replace("/", "__").Replace(":", "__");
+                var envValue = Environment.GetEnvironmentVariable(envKey);
+                if (envValue != null)
+                {
+                    Instance._appSettings[key] = envValue;
+                }
             }
         }
 
@@ -39,13 +95,17 @@ namespace BobsBookstoreClassic.Data
 
         public static string GetSetting(string key)
         {
-            return Instance._appSettings[key];
+            if (Instance._appSettings.TryGetValue(key, out var value))
+                return value;
+
+            // Try environment variable fallback
+            var envKey = key.Replace("/", "__").Replace(":", "__");
+            return Environment.GetEnvironmentVariable(envKey) ?? string.Empty;
         }
 
         public static T GetSetting<T>(string key)
         {
-            var value = Instance._appSettings[key];
-
+            var value = GetSetting(key);
             return (T)Convert.ChangeType(value, typeof(T));
         }
 
@@ -56,8 +116,9 @@ namespace BobsBookstoreClassic.Data
 
         public static string GetConnectionString(string key)
         {
-            return Instance._connectionStrings[key];
+            if (Instance._connectionStrings.TryGetValue(key, out var value))
+                return value;
+            return string.Empty;
         }
-
     }
 }

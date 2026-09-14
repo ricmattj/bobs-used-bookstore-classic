@@ -1,14 +1,20 @@
-﻿using Bookstore.Domain.Books;
+using Bookstore.Domain.Books;
 using Bookstore.Domain.ReferenceData;
+using Microsoft.EntityFrameworkCore;
 using System.Collections.Generic;
-using System.Data.Entity;
+using System.Linq;
+using System.Threading.Tasks;
 
 namespace Bookstore.Data
 {
-    public class BookstoreDbInitializer : DropCreateDatabaseIfModelChanges<ApplicationDbContext>
+    public static class BookstoreDbInitializer
     {
-        protected override void Seed(ApplicationDbContext context)
+        public static async Task SeedAsync(ApplicationDbContext context)
         {
+            await context.Database.EnsureCreatedAsync();
+
+            if (await context.ReferenceData.AnyAsync()) return;
+
             var referenceDataItems = new List<ReferenceDataItem> {
                 new ReferenceDataItem(ReferenceDataType.BookType, "Hardcover") { Id = 1 },
                 new ReferenceDataItem(ReferenceDataType.BookType, "Trade Paperback") { Id = 2 },
@@ -39,7 +45,7 @@ namespace Bookstore.Data
                 new ReferenceDataItem( ReferenceDataType.Publisher, "Aurora Publishing") { Id = 24 }
            };
 
-            context.ReferenceData.AddRange(referenceDataItems);
+            await context.ReferenceData.AddRangeAsync(referenceDataItems);
 
             var books = new List<Book> {            
                 new Book("2020: The Apocalypse", "Li Juan", "6556784356", 15, 1, 13, 5, 10.95M, 25, null, null, "/Content/Images/coverimages/apocalypse.png") { Id = 1 },
@@ -52,9 +58,9 @@ namespace Bookstore.Data
                 new Book("My Search For Meaning", "Mateo Jackson", "4558786554", 22, 3, 8, 7, 5M, 15, null, null, "/Content/Images/coverimages/mysearchformeaning.png") { Id = 8 }
             };
 
-            context.Book.AddRange(books);
+            await context.Book.AddRangeAsync(books);
 
-            context.SaveChanges();
+            await context.SaveChangesAsync();
         }
     }
 }
